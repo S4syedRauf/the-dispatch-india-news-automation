@@ -1,0 +1,345 @@
+{
+  "id": "na09desk00000000",
+  "name": "NA 09 Confirmations and grievance replies",
+  "nodes": [
+    {
+      "id": "84fff60d-b1c6-5d33-b40f-d670c8a3c9f0",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/10 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3c4a13a5-875a-5a2d-ba2c-7ab4afe586b9",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "8cab8295-4107-56ad-a011-81b4ef96e63e",
+      "name": "Waiting",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/desk_queue",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_limit: 20 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "b7ea02a5-f3c3-5ae2-ae25-0413711d7173",
+      "name": "Sign link",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "=sub.{{ $json.ref }}",
+        "dataPropertyName": "sig",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "nacredcrypto0000",
+          "name": "NA Publish Secret"
+        }
+      }
+    },
+    {
+      "id": "c30ad038-4383-5e41-a5ea-2434fa2b8124",
+      "name": "Compose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const c = $('Config').first().json;\nreturn $input.all().filter(i => i.json.email).map(i => {\n  const j = i.json, confirm = j.kind === 'confirm';\n  return { json: { kind: j.kind, ref: j.ref, mail: {\n    sender: { email: c.MAIL_FROM, name: c.SITE_NAME }, to: [{ email: j.email }],\n    subject: confirm ? `Confirm your ${c.SITE_NAME} subscription` : `We received your complaint (reference ${j.ref})`,\n    htmlContent: confirm\n      ? `<p><a href=\"${c.SITE_URL}/confirm?id=${j.ref}&sig=${j.sig}\">Confirm your subscription</a></p><p>Ignore this email if you did not sign up.</p>`\n      : `<p>We received your complaint. Reference: ${j.ref}. Our grievance officer will reply within 15 days. Contact: ${c.CONTACT_EMAIL}</p>` } } };\n});"
+      }
+    },
+    {
+      "id": "039c2d70-fc68-56c5-8f4b-8f6a8d5a996b",
+      "name": "Send mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.BREVO_URL }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.mail) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredbrevo00000",
+          "name": "NA Brevo"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "5c296469-3277-5908-a447-2c8664ebd505",
+      "name": "Mark sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/desk_sent",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_kind: $('Compose').item.json.kind, p_ref: $('Compose').item.json.ref }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "9c1ec9ad-f64f-51e8-9976-166faa388c26",
+      "name": "Complaint?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "613a9ae5-48b1-5242-80d0-d7dc5f4d2812",
+              "leftValue": "={{ $('Compose').item.json.kind === 'grievance' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "db2e882d-3130-5466-b339-4ba56e3a5cb3",
+      "name": "Tell editor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.EDITOR_CHAT_ID }}",
+        "text": "=New grievance, reference {{ $('Compose').item.json.ref }}. Decide within 15 days.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "nacredtelegram00",
+          "name": "NA Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Waiting",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Waiting": {
+      "main": [
+        [
+          {
+            "node": "Sign link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign link": {
+      "main": [
+        [
+          {
+            "node": "Compose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose": {
+      "main": [
+        [
+          {
+            "node": "Send mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send mail": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark sent": {
+      "main": [
+        [
+          {
+            "node": "Complaint?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Complaint?": {
+      "main": [
+        [
+          {
+            "node": "Tell editor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {}
+}
