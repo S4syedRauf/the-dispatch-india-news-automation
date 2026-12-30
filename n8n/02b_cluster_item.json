@@ -1,0 +1,173 @@
+{
+  "id": "na02item00000000",
+  "name": "NA 02b Cluster one item",
+  "nodes": [
+    {
+      "id": "a5507d31-81c8-5cce-a9c3-c1d4ecc57964",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "afe79026-acf6-51c7-8905-9821a3282dec",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "65658ee0-8694-5e54-82b8-beb6904bbbd5",
+      "name": "Risk tier",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const j = $('Start').first().json;\nconst text = `${j.title} ${j.body || ''}`.slice(0, 600);\n// Sensitive topics are always Tier C. Extend this list with local-language words.\nconst sensitive = /\\b(dead|death|died|kill\\w*|murder\\w*|rape\\w*|assault\\w*|abuse\\w*|suicide|police|arrest\\w*|accused|court|judge|caste|religio\\w*|communal|riot\\w*|temple|mosque|church|election\\w*|poll\\w*|minor|child\\w*|health|disease|vaccine\\w*|stock\\w*|invest\\w*|army|terror\\w*|defence)\\b/i;\nreturn [{ json: { text, tier: sensitive.test(text) ? 'C' : 'B' } }];"
+      }
+    },
+    {
+      "id": "0fc543ac-7df5-5746-a364-9f20c53d46bd",
+      "name": "Embed",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.CF_BASE }}/ai/run/@cf/baai/bge-m3",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: [$json.text] }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredcloudflare",
+          "name": "NA Cloudflare"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "35b2d62e-cd87-58aa-a464-b1622d8e5274",
+      "name": "Assign cluster",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/assign_cluster",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_item_id: $('Start').first().json.id, p_embedding: JSON.stringify($json.result.data[0]), p_min: Number($('Config').first().json.CLUSTER_MIN), p_tier: $('Risk tier').first().json.tier }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Risk tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk tier": {
+      "main": [
+        [
+          {
+            "node": "Embed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed": {
+      "main": [
+        [
+          {
+            "node": "Assign cluster",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
