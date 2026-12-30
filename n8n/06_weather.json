@@ -1,0 +1,209 @@
+{
+  "id": "na06weather00000",
+  "name": "NA 06 Weather bulletin (template, no AI)",
+  "nodes": [
+    {
+      "id": "f0bc414d-58ba-5ea2-b75f-ed947641fcfa",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 6 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "2de6d58b-2f79-52e6-8613-237ad788cbac",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "8d965e43-95d2-5f0d-9f77-e2b4b91bd07e",
+      "name": "Cities",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": " // WEATHER_CITIES format: Name|state|lat|lon;Name|state|lat|lon\nreturn String($('Config').first().json.WEATHER_CITIES).split(';').filter(Boolean).map(c => {\n  const [city, state, lat, lon] = c.split('|');\n  return { json: { city, state, lat, lon } };\n});"
+      }
+    },
+    {
+      "id": "cbf496cf-a8da-5d0b-addb-951a876260a9",
+      "name": "Forecast",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.WEATHER_URL }}?lat={{ $json.lat }}&lon={{ $json.lon }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 1000
+            }
+          }
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "={{ $('Config').first().json.SITE_NAME }} {{ $('Config').first().json.CONTACT_EMAIL }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "d732bde9-978a-5e52-b6d1-b18cbc7e0853",
+      "name": "Fill template",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": " const day = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });\nconst today = day(Date.now());\nconst label = new Date().toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'long' });\nconst out = [];\n$input.all().forEach((item, i) => {\n  const c = $('Cities').itemMatching(i).json;\n  const rows = (item.json.properties?.timeseries || []).filter(r => day(r.time) === today);\n  const temps = rows.map(r => r.data.instant.details.air_temperature).filter(Number.isFinite);\n  if (temps.length < 4) return;                       // not enough data: publish nothing\n  const lo = Math.round(Math.min(...temps)), hi = Math.round(Math.max(...temps));\n  if (lo < -40 || hi > 55) return;                    // implausible: publish nothing\n  const title = `${c.city} weather today: ${label}`;\n  const summary = `Forecast for ${c.city} on ${label}: between ${lo} and ${hi} degrees Celsius.`;\n  out.push({ json: { slug: `weather-${c.city.toLowerCase().replace(/[^a-z]+/g, '-')}-${today}`, title, summary,\n    body_md: `${summary}\\n\\nThe figures cover the hours remaining today from 6 am and come from the MET Norway forecast model. They are a forecast, not observed readings. Check India Meteorological Department bulletins for official warnings.`,\n    category: 'weather', state_code: c.state, city: c.city, origin: 'template', review_notes: 'Template bulletin',\n    sources: [{ name: 'MET Norway (CC BY 4.0)', url: `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${c.lat}&lon=${c.lon}` }] } });\n});\nreturn out;"
+      }
+    },
+    {
+      "id": "336fa54a-c0b6-50d2-b997-eec46255d6ed",
+      "name": "Save bulletin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/save_draft",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p: $json }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Cities",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cities": {
+      "main": [
+        [
+          {
+            "node": "Forecast",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forecast": {
+      "main": [
+        [
+          {
+            "node": "Fill template",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fill template": {
+      "main": [
+        [
+          {
+            "node": "Save bulletin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
