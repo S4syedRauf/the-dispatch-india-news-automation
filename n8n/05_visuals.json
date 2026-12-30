@@ -1,0 +1,450 @@
+{
+  "id": "na05visual000000",
+  "name": "NA 05 Visuals (SVG chart or AI illustration)",
+  "nodes": [
+    {
+      "id": "ad6312e7-5693-5b3b-abbd-6cedf3e9218e",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "62916c37-ef34-5810-b1eb-97b597f392aa",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "bfcbc682-e3bd-5813-a738-ac2b5f780199",
+      "name": "Planner prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const s = $('Start').first().json;\nreturn [{ json: { system: \"Choose a visual for this news report. Return only JSON:\\n{\\\"type\\\": \\\"chart\\\" | \\\"illustration\\\" | \\\"none\\\", \\\"title\\\": \\\"\\\", \\\"alt\\\": \\\"\\\", \\\"rows\\\": [[\\\"label\\\", number]], \\\"prompt\\\": \\\"\\\"}\\n\\\"chart\\\" only when the sources give 2 to 8 comparable numbers in the same unit. \\\"illustration\\\" only for a general theme with no real person, real event, place of an incident, victim, crime, disaster or religious subject; the prompt must describe a simple editorial illustration with no text and no faces. Otherwise \\\"none\\\".\",\n  user: 'REPORT:\\n' + s.title + '\\n' + s.body_md + '\\nSOURCES:\\n' + JSON.stringify(s.sources), skip: '' } }];"
+      }
+    },
+    {
+      "id": "1a66d9ed-27f1-5cb2-88c0-b34fc1b21be2",
+      "name": "Plan",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na04llm000000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "5743730d-4560-5b58-9346-5a985da350c3",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "jsCode": " const out = $input.first().json;\nconst s = $('Start').first().json;\nconst p = (out.ok && out.data) || {};\nconst known = new Set((s.sources.join(' ').match(/\\d+(?:,\\d+)*(?:\\.\\d+)?/g) || []).map(n => Number(n.replace(/,/g, ''))));\nconst rows = Array.isArray(p.rows) ? p.rows : [];\nconst chart = p.type === 'chart' && rows.length >= 2 && rows.length <= 8 &&\n  rows.every(r => Array.isArray(r) && typeof r[1] === 'number' && r[1] >= 0 && known.has(r[1]));\n// Illustrations are never made for sensitive (Tier C) stories.\nconst art = !chart && p.type === 'illustration' && s.tier === 'B' && $('Config').first().json.IMAGES_ENABLED === 'true' && p.prompt;\nreturn [{ json: { chart: !!chart, art: !!art, title: String(p.title || s.title).slice(0, 80), alt: String(p.alt || p.title || s.title).slice(0, 150), rows, prompt: String(p.prompt || '').slice(0, 500) } }];"
+      }
+    },
+    {
+      "id": "e713b9b9-602f-5c53-bd36-eccb9acf79fb",
+      "name": "Chart?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a3c01c70-eb50-5c09-96d8-389c0b5bf6f3",
+              "leftValue": "={{ $json.chart }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "532c00cc-a350-5a15-a4e8-b4b42d03b5eb",
+      "name": "Draw SVG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": " const p = $input.first().json;\nconst esc = s => String(s).replace(/[&<>\"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[c]));\nconst top = Math.max(...p.rows.map(r => r[1])) || 1;\nconst h = 90 + 44 * p.rows.length;\nconst bars = p.rows.map((r, i) => { const y = 60 + 44 * i, w = Math.round(360 * r[1] / top);\n  return `<text x=\"24\" y=\"${y + 20}\" font-size=\"14\">${esc(String(r[0]).slice(0, 22))}</text><rect x=\"180\" y=\"${y + 4}\" width=\"${w}\" height=\"24\" fill=\"#1f5fbf\"/><text x=\"${188 + w}\" y=\"${y + 21}\" font-size=\"14\">${r[1]}</text>`; }).join('');\nconst svg = `<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 ${h}\" font-family=\"sans-serif\"><rect width=\"640\" height=\"${h}\" fill=\"#fff\"/><text x=\"24\" y=\"36\" font-size=\"18\" font-weight=\"bold\">${esc(p.title.slice(0, 55))}</text>${bars}<text x=\"24\" y=\"${h - 14}\" font-size=\"12\" fill=\"#555\">Figures from the sources listed with this story</text></svg>`;\nconst name = `${$('Start').first().json.article_id}.svg`;\nreturn [{ json: { name, mime: 'image/svg+xml', ai: false }, binary: { data: { data: Buffer.from(svg).toString('base64'), mimeType: 'image/svg+xml', fileName: name } } }];"
+      }
+    },
+    {
+      "id": "91149034-7f59-50a4-8618-a1d65a01ce4f",
+      "name": "Illustration?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        270.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "084bf008-e822-5457-b727-d9ec9f6cb217",
+              "leftValue": "={{ $json.art }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "eddf75f9-8090-5799-b665-2b4393c5133f",
+      "name": "Make image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        270.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.CF_BASE }}/ai/run/@cf/black-forest-labs/flux-1-schnell",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prompt: 'Flat editorial illustration, no text, no faces, no logos. ' + $json.prompt, steps: 4 }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredcloudflare",
+          "name": "NA Cloudflare"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "53b0fa00-1fce-56e9-9d4c-079b7ca052a3",
+      "name": "To file",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        270.0
+      ],
+      "parameters": {
+        "jsCode": " const name = `${$('Start').first().json.article_id}.jpg`;\nconst b64 = $input.first().json.result.image;\nreturn [{ json: { name, mime: 'image/jpeg', ai: true }, binary: { data: { data: b64, mimeType: 'image/jpeg', fileName: name } } }];"
+      }
+    },
+    {
+      "id": "3e8c7cfc-7a96-57dc-af51-0f3ad2f15715",
+      "name": "Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/storage/v1/object/media/{{ $json.name }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "={{ $json.mime }}"
+            },
+            {
+              "name": "x-upsert",
+              "value": "true"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      }
+    },
+    {
+      "id": "06c99b4d-05a6-5ddf-9631-38aa5687de56",
+      "name": "Uploaded",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        0
+      ],
+      "parameters": {
+        "jsCode": " const name = $('Start').first().json.article_id;\nconst svg = $('Draw SVG').isExecuted;\nconst file = `${name}.${svg ? 'svg' : 'jpg'}`;\nreturn [{ json: { id: name, url: `${$('Config').first().json.SUPABASE_URL}/storage/v1/object/public/media/${file}`, alt: $('Decide').first().json.alt, ai: !svg } }];"
+      }
+    },
+    {
+      "id": "8f571bd1-5216-5b30-bdc3-8841233aecbf",
+      "name": "Attach",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/set_hero",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_id: $json.id, p_url: $json.url, p_alt: $json.alt, p_ai: $json.ai }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Planner prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planner prompt": {
+      "main": [
+        [
+          {
+            "node": "Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Chart?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chart?": {
+      "main": [
+        [
+          {
+            "node": "Draw SVG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Illustration?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draw SVG": {
+      "main": [
+        [
+          {
+            "node": "Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Illustration?": {
+      "main": [
+        [
+          {
+            "node": "Make image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make image": {
+      "main": [
+        [
+          {
+            "node": "To file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To file": {
+      "main": [
+        [
+          {
+            "node": "Upload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload": {
+      "main": [
+        [
+          {
+            "node": "Uploaded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Uploaded": {
+      "main": [
+        [
+          {
+            "node": "Attach",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
