@@ -1,0 +1,52 @@
+{
+  "id": "na00config000000",
+  "name": "NA 00 Config",
+  "nodes": [
+    {
+      "id": "66ca0440-f58d-55f0-bfbe-7d27f4ce2160",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "68208b36-1ff1-5f0c-b10b-bcb2df563471",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Filled by scripts/configure.py. You may also edit values here.\nreturn [{ json: {\n  \"SITE_URL\": \"SET_SITE_URL\",\n  \"SITE_NAME\": \"SET_SITE_NAME\",\n  \"SUPABASE_URL\": \"SET_SUPABASE_URL\",\n  \"CONTACT_EMAIL\": \"SET_CONTACT_EMAIL\",\n  \"EDITOR_CHAT_ID\": \"SET_EDITOR_CHAT_ID\",\n  \"CHANNEL_CHAT_ID\": \"SET_CHANNEL_CHAT_ID\",\n  \"MAIL_FROM\": \"SET_MAIL_FROM\",\n  \"GEMINI_URL\": \"SET_GEMINI_URL\",\n  \"GEMINI_MODEL\": \"SET_GEMINI_MODEL\",\n  \"GEMINI_CAP\": \"SET_GEMINI_CAP\",\n  \"GROQ_URL\": \"SET_GROQ_URL\",\n  \"GROQ_MODEL\": \"SET_GROQ_MODEL\",\n  \"GROQ_CAP\": \"SET_GROQ_CAP\",\n  \"OPENROUTER_URL\": \"SET_OPENROUTER_URL\",\n  \"OPENROUTER_MODEL\": \"SET_OPENROUTER_MODEL\",\n  \"OPENROUTER_CAP\": \"SET_OPENROUTER_CAP\",\n  \"CF_BASE\": \"SET_CF_BASE\",\n  \"CF_MODEL\": \"SET_CF_MODEL\",\n  \"CF_CAP\": \"SET_CF_CAP\",\n  \"CLUSTER_MIN\": \"SET_CLUSTER_MIN\",\n  \"DRAFTS_PER_RUN\": \"SET_DRAFTS_PER_RUN\",\n  \"IMAGES_ENABLED\": \"SET_IMAGES_ENABLED\",\n  \"WEATHER_URL\": \"SET_WEATHER_URL\",\n  \"WEATHER_CITIES\": \"SET_WEATHER_CITIES\",\n  \"BREVO_URL\": \"SET_BREVO_URL\",\n  \"MAIL_DAILY_CAP\": \"SET_MAIL_DAILY_CAP\"\n} }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
