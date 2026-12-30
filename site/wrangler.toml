@@ -1,0 +1,14 @@
+name = "news-site"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SITE_NAME = "The Dispatch India"
+SITE_URL = "https://the-dispatch-india.ai.studio"
+SUPABASE_URL = "https://eyzqesgfhwnmivatzjjf.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "sb_publishable_i4hRTWc1_WonhgV2j5nOmw_0cXWdpoY"
+INDEXNOW_KEY = ""
+
+# Secrets (never put them here):
+#   npx wrangler secret put SUPABASE_SECRET_KEY
+#   npx wrangler secret put PUBLISH_SECRET
