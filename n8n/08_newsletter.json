@@ -1,0 +1,326 @@
+{
+  "id": "na08news00000000",
+  "name": "NA 08 Daily email edition (07:00)",
+  "nodes": [
+    {
+      "id": "c4569022-2081-5b49-bf14-4e7c56f34bef",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "592b82c9-f3dd-5976-ba9e-c7e733fc3e4c",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "5eb12bcb-021d-554a-94df-208ee4e23437",
+      "name": "Yesterday stories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/articles?status=eq.published&published_at=gte.{{ new Date(Date.now() - 86400000).toISOString() }}&select=slug,title,summary&order=published_at.desc&limit=12",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "869de51d-eaf9-5e11-ae39-766cc01f1891",
+      "name": "Edition",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nconst c = $('Config').first().json;\nconst stories = $input.all().map(i => i.json).filter(a => a.slug);\nif (!stories.length) return [];\nreturn [{ json: { html: stories.map(a => `<h3><a href=\"${c.SITE_URL}/news/${a.slug}\">${esc(a.title)}</a></h3><p>${esc(a.summary)}</p>`).join('') } }];"
+      }
+    },
+    {
+      "id": "ec2e5cf6-9fd5-58cc-9235-7be13a753d99",
+      "name": "Subscribers",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/newsletter_batch",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_limit: Number($('Config').first().json.MAIL_DAILY_CAP) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "6cb68cb9-c36e-595b-958b-33215352010a",
+      "name": "Sign link",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "=sub.{{ $json.id }}",
+        "dataPropertyName": "sig",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "nacredcrypto0000",
+          "name": "NA Publish Secret"
+        }
+      }
+    },
+    {
+      "id": "9293f045-b297-58bd-aae8-e371553d6d49",
+      "name": "Compose",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const c = $('Config').first().json;\nconst html = $('Edition').first().json.html;\nreturn $input.all().filter(i => i.json.email).map(i => ({ json: { id: i.json.id, mail: {\n  sender: { email: c.MAIL_FROM, name: c.SITE_NAME }, to: [{ email: i.json.email }],\n  subject: `${c.SITE_NAME}: today's edition`,\n  htmlContent: `${html}<hr><p><a href=\"${c.SITE_URL}/unsubscribe?id=${i.json.id}&sig=${i.json.sig}\">Unsubscribe</a></p>` } } }));"
+      }
+    },
+    {
+      "id": "a7e2c67c-9b31-592b-b1b4-57e73efec791",
+      "name": "Send mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.BREVO_URL }}",
+        "options": {
+          "timeout": 60000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 500
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.mail) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredbrevo00000",
+          "name": "NA Brevo"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "b925087f-cf64-5583-bedc-12f0ef307f32",
+      "name": "Mark sent",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/newsletter_sent",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_id: $('Compose').item.json.id }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Yesterday stories",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Yesterday stories": {
+      "main": [
+        [
+          {
+            "node": "Edition",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edition": {
+      "main": [
+        [
+          {
+            "node": "Subscribers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Subscribers": {
+      "main": [
+        [
+          {
+            "node": "Sign link",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign link": {
+      "main": [
+        [
+          {
+            "node": "Compose",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose": {
+      "main": [
+        [
+          {
+            "node": "Send mail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send mail": {
+      "main": [
+        [
+          {
+            "node": "Mark sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
