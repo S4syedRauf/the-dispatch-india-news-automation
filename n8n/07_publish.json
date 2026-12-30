@@ -1,0 +1,444 @@
+{
+  "id": "na07publish00000",
+  "name": "NA 07 Publish and share (every 2 min)",
+  "nodes": [
+    {
+      "id": "ee5912a5-1731-5cfe-821f-33c6f2901769",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/2 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3d9bd4a4-c2b7-54b6-ba82-49588e5424f7",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "7ab7a355-c55e-5bd4-95b6-cb0ca6ec3b0d",
+      "name": "Approved stories",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/publish_queue",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({}) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "14273618-2e3b-526f-b3bf-3a6578dd0272",
+      "name": "Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().filter(i => i.json.article_id).map(i => ({ json: {\n  raw: JSON.stringify({ article_id: i.json.article_id }), ts: String(Math.floor(Date.now() / 1000)) } }));"
+      }
+    },
+    {
+      "id": "56af7f8b-02c0-5225-8ff1-cc3b385cc33b",
+      "name": "Sign",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.ts }}.{{ $json.raw }}",
+        "dataPropertyName": "sig",
+        "encoding": "hex"
+      },
+      "credentials": {
+        "crypto": {
+          "id": "nacredcrypto0000",
+          "name": "NA Publish Secret"
+        }
+      }
+    },
+    {
+      "id": "a9b9989c-a7e0-59b0-adb7-5d4d662bb1b9",
+      "name": "Webhook to site",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SITE_URL }}/api/publish",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-timestamp",
+              "value": "={{ $json.ts }}"
+            },
+            {
+              "name": "x-signature",
+              "value": "={{ $json.sig }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.raw }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "a084f6a0-4740-5ddf-8de0-6c3860e60f8a",
+      "name": "Refused?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "1820e80a-539a-57a3-8017-5df4fe920c5e",
+              "leftValue": "={{ $json.statusCode !== 200 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5cd48495-6068-539b-bcf8-d67bc29bd2ed",
+      "name": "Alert publish",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.EDITOR_CHAT_ID }}",
+        "text": "=Publish failed with status {{ $json.statusCode }}. Check n8n and the site.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "nacredtelegram00",
+          "name": "NA Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ddb93fcf-9bdb-51cc-b082-6cef4101b098",
+      "name": "Channel set?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        270.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "0c8af2f0-c78c-5afe-b694-522ef8a2e74f",
+              "leftValue": "={{ $('Config').first().json.CHANNEL_CHAT_ID !== '' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f2c6a999-184e-5092-a89b-f7fdce1a4f3b",
+      "name": "Claim posts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        270.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/claim_posts",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_channel: 'telegram' }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c5d6a2ed-f243-5212-9b7a-f35c95960dc9",
+      "name": "Post text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        270.0
+      ],
+      "parameters": {
+        "jsCode": "const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');\nreturn $input.all().filter(i => i.json.slug).map(i => ({ json: { text:\n  `<b>${esc(i.json.title)}</b>\\n${esc(i.json.summary)}\\n${$('Config').first().json.SITE_URL}/news/${i.json.slug}` } }));"
+      }
+    },
+    {
+      "id": "426319b6-e596-58bd-9002-798816da55e5",
+      "name": "Post to channel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        270.0
+      ],
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.CHANNEL_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "nacredtelegram00",
+          "name": "NA Telegram"
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Approved stories",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Channel set?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved stories": {
+      "main": [
+        [
+          {
+            "node": "Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payload": {
+      "main": [
+        [
+          {
+            "node": "Sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign": {
+      "main": [
+        [
+          {
+            "node": "Webhook to site",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook to site": {
+      "main": [
+        [
+          {
+            "node": "Refused?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Refused?": {
+      "main": [
+        [
+          {
+            "node": "Alert publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Channel set?": {
+      "main": [
+        [
+          {
+            "node": "Claim posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim posts": {
+      "main": [
+        [
+          {
+            "node": "Post text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post text": {
+      "main": [
+        [
+          {
+            "node": "Post to channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000",
+    "saveDataSuccessExecution": "none"
+  },
+  "pinData": {}
+}
