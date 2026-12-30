@@ -1,0 +1,1236 @@
+{
+  "id": "na04llm000000000",
+  "name": "NA 04 AI router with fallback",
+  "nodes": [
+    {
+      "id": "074a9ebb-2643-5ea3-b4c4-ac3d44017acf",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "b7e029a2-7822-5c56-a46b-a5ec21485a05",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "a176864a-a2e0-5a8f-9317-ad287aba729d",
+      "name": "Use Gemini?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "a533be2e-3cbc-5230-958e-36edc1afd9f1",
+              "leftValue": "={{ $('Start').first().json.skip !== 'gemini' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "c03df676-fce2-5653-938c-634d75d56853",
+      "name": "Gemini quota",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        0.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/take_quota",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_provider: 'gemini', p_cap: Number($('Config').first().json.GEMINI_CAP) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c5c4bde7-45bb-5005-98d1-3d64656f6492",
+      "name": "Gemini has quota?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        0.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "e9a5096d-49eb-5e0c-b520-5e07d6a5d0e2",
+              "leftValue": "={{ String($json.data) === 'true' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ec3f3b8b-c5f3-5b74-a641-33058655c143",
+      "name": "Ask Gemini",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0.0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.GEMINI_URL }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Config').first().json.GEMINI_MODEL, temperature: 0.2, max_tokens: 4000, messages: [{ role: 'system', content: $('Start').first().json.system }, { role: 'user', content: $('Start').first().json.user }] }) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredgemini0000",
+          "name": "NA Gemini"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "48d35f6a-5565-5690-9719-5d34a891a399",
+      "name": "Read Gemini",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0.0
+      ],
+      "parameters": {
+        "jsCode": "let out = { ok: false };\ntry {\n  let t = $input.first().json.choices[0].message.content;\n  t = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);\n  out = { ok: true, provider: \"gemini\", data: JSON.parse(t) };\n} catch (e) {}\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "1b97e75b-4cac-55b7-8bba-4a08a23ed238",
+      "name": "Gemini ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0.0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "488977ae-5d26-5e18-bec6-d8b44557e8f8",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "9392c9f2-dcab-56d5-bf66-d170fbff1243",
+      "name": "Gemini answer",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        0.0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "cbbf2208-8b71-5ee7-a7fa-a39d9f9b4e8d",
+      "name": "Use Groq?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        251.99999999999997
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "ebd47a44-4ecd-5ee0-b9e6-19034e2e1a10",
+              "leftValue": "={{ $('Start').first().json.skip !== 'groq' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e11a24d4-8ff3-59b3-9d8e-ce19f90eaa73",
+      "name": "Groq quota",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        251.99999999999997
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/take_quota",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_provider: 'groq', p_cap: Number($('Config').first().json.GROQ_CAP) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "eee93fd0-4e6e-5645-9646-448e83f5e2a4",
+      "name": "Groq has quota?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        251.99999999999997
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "26a2a1b6-6101-5450-a1f2-e2cfe9d5c072",
+              "leftValue": "={{ String($json.data) === 'true' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "71e40518-d92e-5842-a1b9-4a87455071b6",
+      "name": "Ask Groq",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        251.99999999999997
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.GROQ_URL }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Config').first().json.GROQ_MODEL, temperature: 0.2, max_tokens: 4000, messages: [{ role: 'system', content: $('Start').first().json.system }, { role: 'user', content: $('Start').first().json.user }] }) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredgroq000000",
+          "name": "NA Groq"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "5ffa7932-f6ed-5316-a817-4f6f8bf6ef17",
+      "name": "Read Groq",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        251.99999999999997
+      ],
+      "parameters": {
+        "jsCode": "let out = { ok: false };\ntry {\n  let t = $input.first().json.choices[0].message.content;\n  t = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);\n  out = { ok: true, provider: \"groq\", data: JSON.parse(t) };\n} catch (e) {}\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "23c87d7f-e578-5c5d-9edb-350afa7b8785",
+      "name": "Groq ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        251.99999999999997
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "eb87a215-4555-5c1a-b35a-4db724941e64",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4925390b-6520-5cc5-93b5-09c4cccbebe5",
+      "name": "Groq answer",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1980,
+        251.99999999999997
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "598dcc5a-1933-5d95-8705-8420f9a97f7e",
+      "name": "Use OpenRouter?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        503.99999999999994
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "845750c3-db5f-545c-b745-a41d82187eb7",
+              "leftValue": "={{ $('Start').first().json.skip !== 'openrouter' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0adb2139-8516-5a35-9d09-0dc69e32080e",
+      "name": "OpenRouter quota",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        503.99999999999994
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/take_quota",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_provider: 'openrouter', p_cap: Number($('Config').first().json.OPENROUTER_CAP) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4912b392-b16e-5372-be19-fd0b660f1e0c",
+      "name": "OpenRouter has quota?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1320,
+        503.99999999999994
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "5c38295e-9cda-5ef6-827a-49f1b792de12",
+              "leftValue": "={{ String($json.data) === 'true' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "11ca479b-9bcf-548b-8587-a342f4192bc7",
+      "name": "Ask OpenRouter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        503.99999999999994
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.OPENROUTER_URL }}",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Config').first().json.OPENROUTER_MODEL, temperature: 0.2, max_tokens: 4000, messages: [{ role: 'system', content: $('Start').first().json.system }, { role: 'user', content: $('Start').first().json.user }] }) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredopenrouter",
+          "name": "NA OpenRouter"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "4c4cfec4-a357-5788-bf69-5edf5b9f1de9",
+      "name": "Read OpenRouter",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        503.99999999999994
+      ],
+      "parameters": {
+        "jsCode": "let out = { ok: false };\ntry {\n  let t = $input.first().json.choices[0].message.content;\n  t = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);\n  out = { ok: true, provider: \"openrouter\", data: JSON.parse(t) };\n} catch (e) {}\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "13cabf74-3641-51d5-8cf9-1b44e6e3238f",
+      "name": "OpenRouter ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        503.99999999999994
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "994c7543-00e8-52df-b84c-a42b7dc2818a",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d1680c30-f4c3-51f1-8674-0f2a2fec613b",
+      "name": "OpenRouter answer",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2200,
+        503.99999999999994
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "d8166589-09ee-52a7-9ba8-d46c009d1ab5",
+      "name": "Use Cloudflare?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        755.9999999999999
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "b2ab418f-f046-56d5-b0ce-d09f769c8cca",
+              "leftValue": "={{ $('Start').first().json.skip !== 'cloudflare' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "1bb8e450-d7ba-5eee-847c-74981ee14e9f",
+      "name": "Cloudflare quota",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        755.9999999999999
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/take_quota",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_provider: 'cloudflare', p_cap: Number($('Config').first().json.CF_CAP) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "c3a1f15f-a73d-5b09-b2e9-eb01d3c29810",
+      "name": "Cloudflare has quota?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        755.9999999999999
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c1adaff2-d9c3-55a1-937d-a8e36af3a8f5",
+              "leftValue": "={{ String($json.data) === 'true' }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a64965ac-cb43-5451-96f9-337f7082a7b9",
+      "name": "Ask Cloudflare",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        755.9999999999999
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.CF_BASE }}/ai/v1/chat/completions",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $('Config').first().json.CF_MODEL, temperature: 0.2, max_tokens: 4000, messages: [{ role: 'system', content: $('Start').first().json.system }, { role: 'user', content: $('Start').first().json.user }] }) }}"
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredcloudflare",
+          "name": "NA Cloudflare"
+        }
+      },
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "2f33aef8-a6d8-5a7c-bc9b-c47ec8e9b87e",
+      "name": "Read Cloudflare",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        755.9999999999999
+      ],
+      "parameters": {
+        "jsCode": "let out = { ok: false };\ntry {\n  let t = $input.first().json.choices[0].message.content;\n  t = t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);\n  out = { ok: true, provider: \"cloudflare\", data: JSON.parse(t) };\n} catch (e) {}\nreturn [{ json: out }];"
+      }
+    },
+    {
+      "id": "5461f9f1-c249-5c93-9c29-20eca51db856",
+      "name": "Cloudflare ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        755.9999999999999
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "f1fbd628-e97a-583e-8eb6-433d4ff8cd8c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "97d96e70-03d6-5c42-b1fe-e01c6e0d74c4",
+      "name": "Cloudflare answer",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2420,
+        755.9999999999999
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "fbc34e23-cc52-515e-bcb5-b8c23251eb71",
+      "name": "No provider",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        1080
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { ok: false } }];"
+      }
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Use Gemini?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Gemini?": {
+      "main": [
+        [
+          {
+            "node": "Gemini quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Groq?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini quota": {
+      "main": [
+        [
+          {
+            "node": "Gemini has quota?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini has quota?": {
+      "main": [
+        [
+          {
+            "node": "Ask Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Groq?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Gemini": {
+      "main": [
+        [
+          {
+            "node": "Read Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Groq?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Gemini": {
+      "main": [
+        [
+          {
+            "node": "Gemini ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini ok?": {
+      "main": [
+        [
+          {
+            "node": "Gemini answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Groq?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Groq?": {
+      "main": [
+        [
+          {
+            "node": "Groq quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use OpenRouter?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq quota": {
+      "main": [
+        [
+          {
+            "node": "Groq has quota?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq has quota?": {
+      "main": [
+        [
+          {
+            "node": "Ask Groq",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use OpenRouter?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Groq": {
+      "main": [
+        [
+          {
+            "node": "Read Groq",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use OpenRouter?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Groq": {
+      "main": [
+        [
+          {
+            "node": "Groq ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Groq ok?": {
+      "main": [
+        [
+          {
+            "node": "Groq answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use OpenRouter?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use OpenRouter?": {
+      "main": [
+        [
+          {
+            "node": "OpenRouter quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Cloudflare?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter quota": {
+      "main": [
+        [
+          {
+            "node": "OpenRouter has quota?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter has quota?": {
+      "main": [
+        [
+          {
+            "node": "Ask OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Cloudflare?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "Read OpenRouter",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Cloudflare?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read OpenRouter": {
+      "main": [
+        [
+          {
+            "node": "OpenRouter ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter ok?": {
+      "main": [
+        [
+          {
+            "node": "OpenRouter answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Use Cloudflare?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use Cloudflare?": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare quota",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare quota": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare has quota?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare has quota?": {
+      "main": [
+        [
+          {
+            "node": "Ask Cloudflare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Cloudflare": {
+      "main": [
+        [
+          {
+            "node": "Read Cloudflare",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Cloudflare": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cloudflare ok?": {
+      "main": [
+        [
+          {
+            "node": "Cloudflare answer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No provider",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
