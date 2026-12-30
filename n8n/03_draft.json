@@ -1,0 +1,143 @@
+{
+  "id": "na03draft0000000",
+  "name": "NA 03 Draft (every 30 min)",
+  "nodes": [
+    {
+      "id": "ac0a4558-5fd3-517d-baca-46e4ec082d69",
+      "name": "Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "10,40 * * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6b6de4bc-74dd-543b-8e2c-76b41e90140a",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "faab8204-62da-522a-8291-40f9dd0b1548",
+      "name": "Stories to draft",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/draft_queue",
+        "options": {
+          "timeout": 60000
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_limit: Number($('Config').first().json.DRAFTS_PER_RUN) }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "id": "3c9c744b-2f89-51ce-8aaf-12ecca949616",
+      "name": "Each story",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na03story0000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        },
+        "mode": "each"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Schedule": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Stories to draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stories to draft": {
+      "main": [
+        [
+          {
+            "node": "Each story",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
