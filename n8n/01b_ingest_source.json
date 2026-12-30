@@ -1,0 +1,158 @@
+{
+  "id": "na01source000000",
+  "name": "NA 01b Ingest one source",
+  "nodes": [
+    {
+      "id": "27055bc1-22cf-5d10-bc55-ba9d12f0f7c7",
+      "name": "Start",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "1654560b-b1b8-5a8f-9d5e-e489619c9ef0",
+      "name": "Config",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "na00config000000"
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "77778ee5-3592-5d3e-9ccc-a8c85b0b7100",
+      "name": "Read feed",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $('Start').first().json.feed_url }}",
+        "options": {}
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "fc805327-3b69-53d0-8101-b17cc51e49d3",
+      "name": "Normalise",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const items = $input.all().map(i => i.json).filter(j => j.link && j.title).slice(0, 30).map(j => ({\n  url: j.link,\n  title: j.title,\n  body: String(j.contentSnippet || j.content || j.summary || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim(),\n  published_at: j.isoDate || null\n}));\nreturn [{ json: { items } }];"
+      }
+    },
+    {
+      "id": "a2a51b87-3f7f-53c7-8ee3-d143d95de5fd",
+      "name": "Save items",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.SUPABASE_URL }}/rest/v1/rpc/ingest_items",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ p_source_id: $('Start').first().json.id, p_items: $json.items }) }}"
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "nacredsupabase00",
+          "name": "NA Supabase"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Read feed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read feed": {
+      "main": [
+        [
+          {
+            "node": "Normalise",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalise": {
+      "main": [
+        [
+          {
+            "node": "Save items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata",
+    "errorWorkflow": "na11errors000000"
+  },
+  "pinData": {}
+}
